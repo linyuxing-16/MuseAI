@@ -161,6 +161,19 @@ pub struct BookTravelEndingSummary {
     pub divergence_score: u32,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BookTravelSuccessJudgment {
+    pub success_probability: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum BookTravelOutcome {
+    Success,
+    Failure,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum BookTravelRole {
@@ -171,6 +184,7 @@ pub enum BookTravelRole {
     SceneWriter,
     MemoryKeeper,
     EndingJudge,
+    SuccessJudge,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -318,9 +332,10 @@ pub fn build_scene_writer_call(
     request: &BookTravelStructuredRequest,
     flow: &str,
     user_input: &str,
+    outcome: Option<BookTravelOutcome>,
 ) -> Result<BookTravelStructuredCall, String> {
     let mut writer_request = request_for_role(request.clone(), BookTravelRole::SceneWriter);
-    let writer_task = match flow {
+    let mut writer_task = match flow {
         "insert-beat" => format!(
             "写作流程：insert-beat。本轮只生成当前场景内的 1 个新节拍，不得创建新场景，不得修改场景其他字段（title、time、location 等）。输出格式中 beat 字段为单个对象。\n用户输入：{}",
             user_input.trim()
@@ -331,6 +346,17 @@ pub fn build_scene_writer_call(
         ),
         _ => return Err("未知的穿书写作流程".to_string()),
     };
+    if let Some(outcome) = outcome {
+        let direction = match outcome {
+            BookTravelOutcome::Success => {
+                "本次行动判定为【成功】。请生成成功方向的节拍：行动达成、进展、收获，或化解阻碍后向前推进。"
+            }
+            BookTravelOutcome::Failure => {
+                "本次行动判定为【失败】。请生成失败方向的节拍：行动受挫、付出代价、遭遇阻碍或出现反转。"
+            }
+        };
+        writer_task.push_str(&format!("\n{}", direction));
+    }
     writer_request.state = json!({
         "selectedMaterials": writer_request.materials,
         "stableMemory": writer_request.state.get("stableMemory").cloned().unwrap_or(Value::Null),
@@ -345,6 +371,43 @@ pub fn build_scene_writer_call(
     });
     writer_request.materials = None;
     build_structured_call(&writer_request, &writer_task)
+}
+
+const DEFAULT_SUCCESS_JUDGE_PROMPT: &str =
+    "你是穿书系统的行动成败判定员。请根据用户当前行动、场景当前状况、主角能力与状态、世界规则，评估该行动的成功概率。只输出严格 JSON：{\"successProbability\": 0}，successProbability 为 0 到 100 的整数。";
+
+fn outcome_for_roll(success_probability: u32, roll: u32) -> BookTravelOutcome {
+    if roll < success_probability {
+        BookTravelOutcome::Success
+    } else {
+        BookTravelOutcome::Failure
+    }
+}
+
+async fn judge_success_probability(
+    request: &BookTravelStructuredRequest,
+    user_input: &str,
+) -> Result<u32, String> {
+    let mut judge_request = request_for_role(request.clone(), BookTravelRole::SuccessJudge);
+    judge_request.system_prompt = Some(DEFAULT_SUCCESS_JUDGE_PROMPT.to_string());
+    judge_request.temperature = Some(0.0);
+    judge_request.max_output_tokens = Some(512);
+    let judgment = run_structured_call::<BookTravelSuccessJudgment>(
+        judge_request,
+        BookTravelRole::SuccessJudge,
+        user_input,
+    )
+    .await?;
+    Ok(judgment.success_probability.min(100))
+}
+
+async fn roll_writer_outcome(
+    request: &BookTravelStructuredRequest,
+    user_input: &str,
+) -> Result<BookTravelOutcome, String> {
+    let probability = judge_success_probability(request, user_input).await?;
+    let roll = fastrand::u32(0..=100);
+    Ok(outcome_for_roll(probability, roll))
 }
 
 fn build_user_prompt(
@@ -374,6 +437,9 @@ fn build_user_prompt(
         }
         BookTravelRole::EndingJudge => {
             "请输出严格 JSON，字段为 finalEnding、userKeyChoices、originalOutlineComparison、characterOutcomes、worldlineName、divergenceScore。"
+        }
+        BookTravelRole::SuccessJudge => {
+            "请输出严格 JSON，只包含 successProbability 字段，值为 0 到 100 的整数。"
         }
     };
 
@@ -433,6 +499,7 @@ fn default_temperature(role: BookTravelRole) -> f32 {
         | BookTravelRole::MemoryKeeper => 0.2,
         BookTravelRole::SceneWriter => 0.8,
         BookTravelRole::EndingJudge => 0.3,
+        BookTravelRole::SuccessJudge => 0.0,
     }
 }
 
@@ -441,6 +508,7 @@ fn default_max_tokens(role: BookTravelRole) -> u32 {
         BookTravelRole::EntryDirector
         | BookTravelRole::InputClassifier
         | BookTravelRole::MemoryKeeper => 4096,
+        BookTravelRole::SuccessJudge => 1024,
         _ => 8192,
     }
 }
@@ -756,7 +824,8 @@ async fn run_book_travel_scene_writer_stream_task(
     if request.api_key.trim().is_empty() {
         return Err("请先配置穿书模型 API Key".to_string());
     }
-    let call = build_scene_writer_call(&request, flow, user_input)?;
+    let outcome = roll_writer_outcome(&request, user_input).await?;
+    let call = build_scene_writer_call(&request, flow, user_input, Some(outcome))?;
     execute_book_travel_stream(app, run_id, &request, &call).await
 }
 
@@ -1156,7 +1225,8 @@ async fn run_scene_writer(
     if request.api_key.trim().is_empty() {
         return Err("请先配置穿书模型 API Key".to_string());
     }
-    let call = build_scene_writer_call(&request, flow, user_input)?;
+    let outcome = roll_writer_outcome(&request, user_input).await?;
+    let call = build_scene_writer_call(&request, flow, user_input, Some(outcome))?;
     let writer_request = request_for_role(request, BookTravelRole::SceneWriter);
     let client = reqwest::Client::new();
     let raw = call_structured_llm(&client, &writer_request, &call).await?;
@@ -1515,7 +1585,7 @@ mod tests {
             Some("off"),
         );
 
-        let call = build_scene_writer_call(&request, "insert-beat", "追问沈霜玉佩来历")
+        let call = build_scene_writer_call(&request, "insert-beat", "追问沈霜玉佩来历", None)
             .expect("scene writer call should build");
 
         assert_eq!(call.role, BookTravelRole::SceneWriter);
@@ -1542,13 +1612,80 @@ mod tests {
             Some("off"),
         );
 
-        let call = build_scene_writer_call(&request, "change-scene", "进入正厅")
+        let call = build_scene_writer_call(&request, "change-scene", "进入正厅", None)
             .expect("scene writer call should build");
 
         assert!(call.user_prompt.contains("change-scene"));
         assert!(call.user_prompt.contains("只输出 1 个入口节拍"));
         assert!(!call.user_prompt.contains("完整的场景信息"));
         assert!(call.user_prompt.contains("不要输出 id、title、summary"));
+    }
+
+    #[test]
+    fn scene_writer_prompt_uses_roll_outcome_direction() {
+        let request = sample_request(
+            BookTravelRole::SceneWriter,
+            "场景写手系统提示词",
+            0.8,
+            8192,
+            Some(64000),
+            Some("off"),
+        );
+
+        let success_call = build_scene_writer_call(
+            &request,
+            "insert-beat",
+            "出剑",
+            Some(BookTravelOutcome::Success),
+        )
+        .expect("success outcome call should build");
+        assert!(success_call.user_prompt.contains("成功方向的节拍"));
+        assert!(!success_call.user_prompt.contains("失败方向的节拍"));
+
+        let failure_call = build_scene_writer_call(
+            &request,
+            "insert-beat",
+            "出剑",
+            Some(BookTravelOutcome::Failure),
+        )
+        .expect("failure outcome call should build");
+        assert!(failure_call.user_prompt.contains("失败方向的节拍"));
+        assert!(!failure_call.user_prompt.contains("成功方向的节拍"));
+
+        let neutral_call = build_scene_writer_call(&request, "insert-beat", "出剑", None)
+            .expect("neutral call should build");
+        assert!(!neutral_call.user_prompt.contains("成功方向的节拍"));
+        assert!(!neutral_call.user_prompt.contains("失败方向的节拍"));
+    }
+
+    #[test]
+    fn outcome_for_roll_uses_strict_less_than_success_rule() {
+        assert_eq!(outcome_for_roll(50, 30), BookTravelOutcome::Success);
+        assert_eq!(outcome_for_roll(50, 50), BookTravelOutcome::Failure);
+        assert_eq!(outcome_for_roll(50, 80), BookTravelOutcome::Failure);
+        assert_eq!(outcome_for_roll(0, 0), BookTravelOutcome::Failure);
+        assert_eq!(outcome_for_roll(100, 99), BookTravelOutcome::Success);
+        assert_eq!(outcome_for_roll(100, 100), BookTravelOutcome::Failure);
+    }
+
+    #[test]
+    fn success_judge_prompt_only_requests_success_probability() {
+        let request = sample_request(
+            BookTravelRole::SuccessJudge,
+            "行动成败判定系统提示词",
+            0.0,
+            512,
+            Some(64000),
+            Some("off"),
+        );
+
+        let call = build_structured_call(&request, "偷取玉佩")
+            .expect("success judge call should build");
+
+        assert_eq!(call.role, BookTravelRole::SuccessJudge);
+        assert_eq!(call.max_tokens, 512);
+        assert!(call.user_prompt.contains("successProbability"));
+        assert!(call.user_prompt.contains("0 到 100"));
     }
 
     #[test]

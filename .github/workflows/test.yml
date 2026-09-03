@@ -48,5 +48,12 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Ensure frontend dist placeholder
+        # tauri::generate_context! 编译期要求 frontendDist（../dist）目录存在。
+        # 这里只需一个占位目录即可让 Rust 编译通过，无需完整前端构建。
+        run: |
+          mkdir -p dist
+          [ -f dist/index.html ] || printf '<!doctype html><html><body>ci placeholder</body></html>' > dist/index.html
+
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
