@@ -53,6 +53,7 @@ export interface AgentSessionSummary {
   characterCardIds?: string[] | null;
   selectedWorldBookId?: string | null;
   dynamicRoleLoadingEnabled?: boolean;
+  diceEnabled?: boolean;
 }
 
 export interface AgentSessionRecord extends AgentSessionSummary {
@@ -66,6 +67,7 @@ export interface AgentSessionRecord extends AgentSessionSummary {
   characterCardIds?: string[] | null;
   selectedWorldBookId?: string | null;
   dynamicRoleLoadingEnabled?: boolean;
+  diceEnabled?: boolean;
   selectedStylePresetIds?: string[];
   initialStylePresetIds?: string[];
   initialSystemPromptSnapshot?: string | null;

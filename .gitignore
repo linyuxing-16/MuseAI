@@ -16,6 +16,9 @@ dist-ssr/
 out/
 build/
 
+# 本地下载的云端构建安装包
+installer-download/
+
 # Local env files
 .env
 .env.local

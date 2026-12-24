@@ -832,7 +832,7 @@ async fn execute_agent_tool(
             }
             AgentToolExecution {
                 success: true,
-                model_output: if tool_name == "role_play" {
+                model_output: if tool_name == "role_play" || tool_name == "roll_check" {
                     output
                 } else {
                     normalize_agent_tool_output(true, &output)
@@ -1000,6 +1000,10 @@ async fn execute_agent_tool_inner(
             let output = run_role_play_tool(request, input).await?;
             Ok((output, None))
         }
+        "roll_check" => {
+            let output = run_roll_check_tool(input)?;
+            Ok((output, None))
+        }
         _ => Err(format!("Error: unknown tool \"{}\"", tool_name)),
     }
 }
@@ -1032,6 +1036,35 @@ async fn run_role_play_tool(request: &ChatStreamRequest, input: &Value) -> Resul
         Ok(trimmed.to_string())
     }
 }
+/// 骰值严格小于成功概率才算成功：概率 100 仍有约 1% 失败，概率 0 必定失败。
+/// 这是刻意保留的边界语义，与穿书（book_travel）保持一致，请勿当成 bug「修正」。
+fn outcome_for_roll(success_probability: u32, roll: u32) -> bool {
+    roll < success_probability
+}
+
+/// 行动成败判定：由模型给出成功概率，骰子在这里掷出，因此模型无法自行决定结果。
+fn run_roll_check_tool(input: &Value) -> Result<String, String> {
+    let action = required_string(input, "action")?;
+    let probability = required_u32(input, "successProbability")?.min(100);
+    let roll = fastrand::u32(0..=100);
+    let success = outcome_for_roll(probability, roll);
+    let (outcome_text, direction) = if success {
+        (
+            "成功",
+            "请按成功方向继续叙事：行动达成、进展、收获，或化解阻碍后向前推进。",
+        )
+    } else {
+        (
+            "失败",
+            "请按失败方向继续叙事：行动受挫、付出代价、遭遇阻碍或出现反转。",
+        )
+    };
+    Ok(format!(
+        "判定行动：{}\n判定结果：【{}】（成功概率 {}%，骰值 {}）\n{}",
+        action, outcome_text, probability, roll, direction
+    ))
+}
+
 pub fn resolve_role_play_character<'a>(
     context: &'a RolePlayContext,
     character_name: &str,
@@ -1373,6 +1406,38 @@ pub fn required_string(input: &Value, key: &str) -> Result<String, String> {
     }
 }
 
+pub fn required_u32(input: &Value, key: &str) -> Result<u32, String> {
+    match input.get(key) {
+        None => {
+            let actual =
+                serde_json::to_string(input).unwrap_or_else(|_| String::from("(invalid json)"));
+            Err(format!(
+                "Error: {} is required. Received arguments: {}",
+                key, actual
+            ))
+        }
+        Some(value) => match value.as_u64() {
+            None => {
+                let actual_type = json_value_type_name(value);
+                let actual =
+                    serde_json::to_string(value).unwrap_or_else(|_| String::from("(invalid json)"));
+                Err(format!(
+                    "Error: {} is required and must be a non-negative integer, but got {}: {}",
+                    key, actual_type, actual
+                ))
+            }
+            Some(number) => u32::try_from(number).map_err(|_| {
+                format!(
+                    "Error: {} is out of range, expected 0 to {}, but got {}",
+                    key,
+                    u32::MAX,
+                    number
+                )
+            }),
+        },
+    }
+}
+
 pub fn optional_string(input: &Value, key: &str) -> Option<String> {
     input
         .get(key)
@@ -1531,6 +1596,56 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn outcome_for_roll_uses_strict_less_than_success_rule() {
+        // 严格小于：骰值等于概率时算失败
+        assert!(outcome_for_roll(50, 30));
+        assert!(!outcome_for_roll(50, 50));
+        assert!(!outcome_for_roll(50, 80));
+        assert!(!outcome_for_roll(0, 0));
+        assert!(outcome_for_roll(100, 99));
+        // 概率 100 仍保留约 1% 的失败可能，这是刻意设计
+        assert!(!outcome_for_roll(100, 100));
+    }
+
+    #[test]
+    fn run_roll_check_tool_clamps_probability_above_one_hundred() {
+        let output = run_roll_check_tool(&json!({
+            "action": "撬开地窖的铜锁",
+            "successProbability": 150,
+        }))
+        .expect("入参合法时应成功");
+
+        assert!(output.contains("撬开地窖的铜锁"));
+        assert!(output.contains("成功概率 100%"));
+    }
+
+    #[test]
+    fn run_roll_check_tool_outputs_expected_shape() {
+        let output = run_roll_check_tool(&json!({
+            "action": "偷袭守卫",
+            "successProbability": 60,
+        }))
+        .expect("入参合法时应成功");
+
+        assert!(output.contains("判定行动：偷袭守卫"));
+        assert!(output.contains("判定结果：【"));
+        assert!(output.contains("成功概率 60%"));
+        assert!(output.contains("骰值 "));
+        // 成败必须给出对应的叙事方向指引
+        let has_direction = output.contains("成功方向") || output.contains("失败方向");
+        assert!(has_direction, "结果文本应包含方向指引：{}", output);
+    }
+
+    #[test]
+    fn run_roll_check_tool_requires_action_and_probability() {
+        assert!(run_roll_check_tool(&json!({ "successProbability": 50 })).is_err());
+        assert!(run_roll_check_tool(&json!({ "action": "撬锁" })).is_err());
+        assert!(run_roll_check_tool(&json!({ "action": "", "successProbability": 50 })).is_err());
+        assert!(run_roll_check_tool(&json!({ "action": "撬锁", "successProbability": 50.5 })).is_err());
+        assert!(run_roll_check_tool(&json!({ "action": "撬锁", "successProbability": -5 })).is_err());
     }
 
     #[test]

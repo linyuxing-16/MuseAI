@@ -20,6 +20,7 @@ interface StoryState {
   initialPlot: string;
   contextCompaction: SessionContextCompaction | null;
   dynamicRoleLoadingEnabled: boolean;
+  diceEnabled: boolean;
   selectedStylePresetIds: string[];
   initialStylePresetIds: string[];
   initialSystemPromptSnapshot: string | null;
@@ -39,6 +40,7 @@ interface StoryState {
   setInitialPlot: (plot: string) => void;
   setContextCompaction: (contextCompaction: SessionContextCompaction | null) => void;
   setDynamicRoleLoadingEnabled: (enabled: boolean) => void;
+  setDiceEnabled: (enabled: boolean) => void;
   setSelectedStylePresetIds: (ids: string[]) => void;
   setInitialStylePresetSnapshot: (ids: string[], prompt: string) => void;
   createNewSession: () => void;
@@ -62,6 +64,7 @@ export const useStoryStore = create<StoryState>()(
       initialPlot: '',
       contextCompaction: null,
       dynamicRoleLoadingEnabled: false,
+      diceEnabled: false,
       selectedStylePresetIds: [],
       initialStylePresetIds: [],
       initialSystemPromptSnapshot: null,
@@ -85,6 +88,7 @@ export const useStoryStore = create<StoryState>()(
       setInitialPlot: (initialPlot) => set({ initialPlot }),
       setContextCompaction: (contextCompaction) => set({ contextCompaction }),
       setDynamicRoleLoadingEnabled: (dynamicRoleLoadingEnabled) => set({ dynamicRoleLoadingEnabled }),
+      setDiceEnabled: (diceEnabled) => set({ diceEnabled }),
       setSelectedStylePresetIds: (selectedStylePresetIds) => set({ selectedStylePresetIds: selectedStylePresetIds.slice(-1) }),
       setInitialStylePresetSnapshot: (initialStylePresetIds, initialSystemPromptSnapshot) => set({ initialStylePresetIds, initialSystemPromptSnapshot }),
 
@@ -102,6 +106,7 @@ export const useStoryStore = create<StoryState>()(
           initialPlot: '',
           contextCompaction: null,
           dynamicRoleLoadingEnabled: false,
+          diceEnabled: false,
           selectedStylePresetIds: [],
           initialStylePresetIds: [],
           initialSystemPromptSnapshot: null,
@@ -119,6 +124,7 @@ export const useStoryStore = create<StoryState>()(
           selectedCharacterCardIds: state?.selectedCharacterCardIds ?? currentState.selectedCharacterCardIds,
           initialPlot: state?.initialPlot ?? currentState.initialPlot,
           dynamicRoleLoadingEnabled: state?.dynamicRoleLoadingEnabled ?? currentState.dynamicRoleLoadingEnabled,
+          diceEnabled: state?.diceEnabled ?? currentState.diceEnabled,
           selectedStylePresetIds: Array.isArray(state?.selectedStylePresetIds) ? state.selectedStylePresetIds.slice(-1) : [],
           initialStylePresetIds: Array.isArray(state?.initialStylePresetIds) ? state.initialStylePresetIds : [],
           initialSystemPromptSnapshot: typeof state?.initialSystemPromptSnapshot === 'string' ? state.initialSystemPromptSnapshot : null,
@@ -129,6 +135,7 @@ export const useStoryStore = create<StoryState>()(
         selectedCharacterCardIds: state.selectedCharacterCardIds,
         initialPlot: state.initialPlot,
         dynamicRoleLoadingEnabled: state.dynamicRoleLoadingEnabled,
+        diceEnabled: state.diceEnabled,
         selectedStylePresetIds: state.selectedStylePresetIds,
         initialStylePresetIds: state.initialStylePresetIds,
         initialSystemPromptSnapshot: state.initialSystemPromptSnapshot,

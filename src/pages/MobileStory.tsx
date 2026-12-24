@@ -28,6 +28,7 @@ import {
   buildStoryModelMessages,
   getStoryAllowedTools,
   getRolePlayCharacterName,
+  parseRollCheckResult,
 } from './storyAgent';
 import type { AgentSessionRecord, AgentToolEntry, Message } from '../stores/useAgentStore';
 import { filterItemsById } from '../utils/collectionSelection';
@@ -100,6 +101,7 @@ const useMobileStoryView = () => {
     initialPlot,
     contextCompaction,
     dynamicRoleLoadingEnabled,
+    diceEnabled,
     setMessages,
     setInput,
     setInputMode,
@@ -115,6 +117,7 @@ const useMobileStoryView = () => {
     setInitialPlot,
     setContextCompaction,
     setDynamicRoleLoadingEnabled,
+    setDiceEnabled,
     createNewSession,
   } = useStoryStore();
 
@@ -303,6 +306,7 @@ const useMobileStoryView = () => {
       setContextCompaction(loadedContextCompaction);
       setIsSessionArchived(record.isArchived ?? record.is_archived ?? false);
       setDynamicRoleLoadingEnabled(record.dynamicRoleLoadingEnabled ?? record.dynamic_role_loading_enabled ?? false);
+      setDiceEnabled(record.diceEnabled ?? record.dice_enabled ?? false);
     } catch (e) {
       message.error('加载故事会话失败');
     }
@@ -394,6 +398,7 @@ const useMobileStoryView = () => {
       characterCards: selectedCards.map(c => ({ name: c.name, content: c.content })),
       userInfo: partnerChatUserInfo,
       dynamicRoleLoadingEnabled,
+      diceEnabled,
     });
 
     const isFirstRun = currentMessages.length === 2;
@@ -429,7 +434,7 @@ const useMobileStoryView = () => {
           systemPrompt,
           messages: modelMessages,
           contextCompaction: contextCompactionRef.current,
-          allowedTools: getStoryAllowedTools(dynamicRoleLoadingEnabled),
+          allowedTools: getStoryAllowedTools({ dynamicRoleLoadingEnabled, diceEnabled }),
           rolePlayContext,
         }
       });
@@ -746,6 +751,46 @@ const useMobileStoryView = () => {
       );
     }
 
+    if (tool.name === 'roll_check') {
+      const parsed = parseRollCheckResult(tool.result);
+      const hasOutcome = parsed.outcome !== null;
+      const isSuccess = parsed.outcome === '成功';
+      const accent = isSuccess ? '#3f8f5f' : '#c05621';
+      const accentBg = isSuccess ? '#f2faf5' : '#fdf6f0';
+      const accentBorder = isSuccess ? 'rgba(63, 143, 95, 0.25)' : 'rgba(192, 86, 33, 0.2)';
+      return (
+        <div key={toolKey} style={{
+          width: '100%',
+          border: `1px solid ${hasOutcome ? accentBorder : 'rgba(140, 136, 128, 0.2)'}`,
+          borderRadius: '12px',
+          background: hasOutcome ? accentBg : '#faf9f7',
+          padding: '10px 14px',
+          margin: '8px 0',
+        }}>
+          <div style={{ fontSize: '13px', fontWeight: 700, color: hasOutcome ? accent : '#8c8880', marginBottom: '6px' }}>
+            行动判定{hasOutcome ? `【${parsed.outcome}】` : '…'}
+          </div>
+          {parsed.action && (
+            <div style={{ fontSize: '13px', color: '#33312e', marginBottom: hasOutcome ? '4px' : 0 }}>
+              {parsed.action}
+            </div>
+          )}
+          {hasOutcome && (
+            <div style={{ fontSize: '12px', color: '#8c8880' }}>
+              成功概率 {parsed.probability ?? '—'}%　·　骰值 {parsed.roll ?? '—'}
+            </div>
+          )}
+          {!hasOutcome && tool.result.trim() && (
+            <div className="agent-markdown" style={{ fontSize: '12px', color: '#8c8880' }}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {tool.result}
+              </ReactMarkdown>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     const isExpanded = !!expandedBlocks[toolKey];
     return (
       <div key={toolKey} style={{
@@ -882,6 +927,26 @@ const useMobileStoryView = () => {
                 checked={dynamicRoleLoadingEnabled}
                 onChange={setDynamicRoleLoadingEnabled}
                 style={{ backgroundColor: dynamicRoleLoadingEnabled ? '#d97757' : undefined }}
+              />
+            </div>
+
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#fff',
+              borderRadius: '12px',
+              padding: '14px 16px',
+              border: '1px solid rgba(217, 119, 87, 0.05)',
+            }}>
+              <div>
+                <span style={{ fontSize: '14px', fontWeight: 600, color: '#33312e' }}>开启掷骰判定</span>
+                <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#8c8880' }}>开启后，模型报出成功概率，由系统掷骰决定行动成败。</p>
+              </div>
+              <Switch
+                checked={diceEnabled}
+                onChange={setDiceEnabled}
+                style={{ backgroundColor: diceEnabled ? '#d97757' : undefined }}
               />
             </div>
 

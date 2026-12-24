@@ -30,6 +30,7 @@ type AgentSessionRecordResponse = AgentSessionRecord & {
   context_compaction?: AgentSessionRecord['contextCompaction'];
   is_archived?: boolean;
   dynamic_role_loading_enabled?: boolean;
+  dice_enabled?: boolean;
 };
 
 // Type-safe command definitions

@@ -38,6 +38,7 @@ export interface StoryPromptOptions {
   characterCards: StoryCharacterPromptSource[];
   userInfo: Record<string, unknown>;
   dynamicRoleLoadingEnabled: boolean;
+  diceEnabled?: boolean;
 }
 
 export interface StoryModelMessage {
@@ -82,6 +83,7 @@ export function compileStorySystemPrompt({
   characterCards,
   userInfo,
   dynamicRoleLoadingEnabled,
+  diceEnabled = false,
 }: StoryPromptOptions): string {
   let prompt = basePrompt.trim();
 
@@ -110,6 +112,10 @@ export function compileStorySystemPrompt({
     prompt += `\n\n## 我（用户）的角色人设设定\n这是用户所扮演的冒险主角人设设定，请记住此人设并以此决定NPC们对他的态度与互动反应：\n${userFields}`;
   }
 
+  if (diceEnabled) {
+    prompt += `\n\n## 行动判定\n当用户的行动存在不确定性、且成败会显著影响故事时，必须先调用 roll_check 工具，传入行动描述和你评估的成功概率（0-100）。系统会掷骰决定成败，你无法控制结果，必须严格按照返回的【成功】或【失败】方向继续叙事。请诚实地评估概率：困难行动给低概率，有利条件给高概率。日常对话、无风险的琐碎动作不需要调用此工具。`;
+  }
+
   return prompt;
 }
 
@@ -122,8 +128,53 @@ export function buildStoryModelMessages(messages: Message[]): StoryModelMessage[
   });
 }
 
-export function getStoryAllowedTools(dynamicRoleLoadingEnabled: boolean): string[] {
-  return dynamicRoleLoadingEnabled ? ['role_play'] : [];
+export function getStoryAllowedTools(options: {
+  dynamicRoleLoadingEnabled: boolean;
+  diceEnabled?: boolean;
+}): string[] {
+  const tools: string[] = [];
+  if (options.dynamicRoleLoadingEnabled) tools.push('role_play');
+  if (options.diceEnabled) tools.push('roll_check');
+  return tools;
+}
+
+export interface RollCheckResult {
+  outcome: '成功' | '失败' | null;
+  probability: number | null;
+  roll: number | null;
+  action: string | null;
+}
+
+/**
+ * 解析 roll_check 工具返回文本，形如：
+ * 判定行动：撬开地窖的铜锁
+ * 判定结果：【成功】（成功概率 65%，骰值 23）
+ * 请按成功方向继续叙事：……
+ *
+ * 解析不出结论时各字段为 null，由调用方降级展示原始文本。
+ */
+export function parseRollCheckResult(text: string): RollCheckResult {
+  const result: RollCheckResult = {
+    outcome: null,
+    probability: null,
+    roll: null,
+    action: null,
+  };
+  if (!text) return result;
+
+  const actionMatch = text.match(/判定行动：(.+)/);
+  if (actionMatch) result.action = actionMatch[1].trim();
+
+  const outcomeMatch = text.match(/判定结果：【(成功|失败)】/);
+  if (outcomeMatch) result.outcome = outcomeMatch[1] as '成功' | '失败';
+
+  const probabilityMatch = text.match(/成功概率\s*(\d+)\s*%/);
+  if (probabilityMatch) result.probability = Number(probabilityMatch[1]);
+
+  const rollMatch = text.match(/骰值\s*(\d+)/);
+  if (rollMatch) result.roll = Number(rollMatch[1]);
+
+  return result;
 }
 
 export function getRolePlayCharacterName(argumentsText?: string): string {

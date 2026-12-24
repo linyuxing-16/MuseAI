@@ -421,6 +421,7 @@ const useStoryView = () => {
     isSessionArchived,
     contextCompaction, setContextCompaction,
     dynamicRoleLoadingEnabled,
+    diceEnabled,
     createNewSession,
     setSessions,
   } = useStoryStore();
@@ -547,6 +548,7 @@ const useStoryView = () => {
   const isSessionArchivedRef = useRef(isSessionArchived);
   const selectedWorldBookIdRef = useRef(selectedWorldBookId);
   const dynamicRoleLoadingEnabledRef = useRef(dynamicRoleLoadingEnabled);
+  const diceEnabledRef = useRef(diceEnabled);
   const selectedCharacterCardIdsRef = useRef(selectedCharacterCardIds);
   const contextCompactionRef = useRef<SessionContextCompaction | null>(contextCompaction);
 
@@ -587,6 +589,7 @@ const useStoryView = () => {
           isArchived: isSessionArchivedRef.current,
           selectedWorldBookId: selectedWorldBookIdRef.current,
           dynamicRoleLoadingEnabled: dynamicRoleLoadingEnabledRef.current,
+          diceEnabled: diceEnabledRef.current,
           characterCardIds: selectedCharacterCardIdsRef.current
         }
       });
@@ -605,6 +608,7 @@ const useStoryView = () => {
   useEffect(() => { isSessionArchivedRef.current = isSessionArchived; }, [isSessionArchived]);
   useEffect(() => { selectedWorldBookIdRef.current = selectedWorldBookId; }, [selectedWorldBookId]);
   useEffect(() => { dynamicRoleLoadingEnabledRef.current = dynamicRoleLoadingEnabled; }, [dynamicRoleLoadingEnabled]);
+  useEffect(() => { diceEnabledRef.current = diceEnabled; }, [diceEnabled]);
   useEffect(() => { selectedCharacterCardIdsRef.current = selectedCharacterCardIds; }, [selectedCharacterCardIds]);
   useEffect(() => { contextCompactionRef.current = contextCompaction; }, [contextCompaction]);
 
@@ -688,7 +692,7 @@ const useStoryView = () => {
           const next = updateMessageTool(prev, activeRun.messageId!, {
             id: toolId,
             name: payload.toolName || '未知工具',
-            result: payload.toolName === 'role_play' ? '' : payload.message || '正在执行工具',
+            result: payload.toolName === 'role_play' || payload.toolName === 'roll_check' ? '' : payload.message || '正在执行工具',
             status: payload.toolStatus || 'running',
             arguments: payload.toolArguments || '{}',
           }, 'start');
@@ -773,7 +777,7 @@ const useStoryView = () => {
 
   const selectedWorldBook = bookTravelStore.selectedWorldBook || null;
   const selectedCards = bookTravelStore.selectedCharacterCards || [];
-  const storyAllowedTools = getStoryAllowedTools(dynamicRoleLoadingEnabled);
+  const storyAllowedTools = getStoryAllowedTools({ dynamicRoleLoadingEnabled, diceEnabled });
   const rolePlayContext = dynamicRoleLoadingEnabled ? {
     chatSystemPrompt: settings.partnerChatPrompt || '',
     worldBookContent: selectedWorldBook?.content || '',
@@ -795,6 +799,7 @@ const useStoryView = () => {
     characterCards: selectedCards.map((card) => ({ name: card.title, content: card.content || '' })),
     userInfo: partnerChatUserInfo,
     dynamicRoleLoadingEnabled,
+    diceEnabled,
   });
   const storyAgentConfigId = dynamicRoleLoadingEnabled ? 'storyDynamicAgent' : 'storyAgent';
   const storyAgentConfig = settings.agentConfigs?.[storyAgentConfigId] || {

@@ -23,6 +23,7 @@ describe('Story dynamic role loading store state', () => {
       initialPlot: '',
       contextCompaction: null,
       dynamicRoleLoadingEnabled: false,
+      diceEnabled: false,
     });
   });
 
@@ -38,6 +39,20 @@ describe('Story dynamic role loading store state', () => {
       useStoryStore.getState().createNewSession();
     });
     expect(useStoryStore.getState().dynamicRoleLoadingEnabled).toBe(false);
+  });
+
+  it('defaults dice rolling to disabled and resets it for new sessions', () => {
+    expect(useStoryStore.getState().diceEnabled).toBe(false);
+
+    act(() => {
+      useStoryStore.getState().setDiceEnabled(true);
+    });
+    expect(useStoryStore.getState().diceEnabled).toBe(true);
+
+    act(() => {
+      useStoryStore.getState().createNewSession();
+    });
+    expect(useStoryStore.getState().diceEnabled).toBe(false);
   });
 });
 
@@ -83,6 +98,29 @@ describe('Story prompt compilation', () => {
     expect(prompt).toContain('陆雪莹角色卡正文');
     expect(prompt).toContain('阿明');
     expect(prompt).toContain('穿越者、法师');
+  });
+});
+
+describe('Story dice prompt guidance', () => {
+  const baseOptions = {
+    basePrompt: '故事主持人',
+    worldBookContent: null,
+    characterCards: [],
+    userInfo: {},
+    dynamicRoleLoadingEnabled: false,
+  };
+
+  it('omits roll_check guidance when dice is disabled', () => {
+    const prompt = compileStorySystemPrompt(baseOptions);
+    expect(prompt).not.toContain('roll_check');
+    expect(prompt).not.toContain('行动判定');
+  });
+
+  it('adds roll_check guidance when dice is enabled', () => {
+    const prompt = compileStorySystemPrompt({ ...baseOptions, diceEnabled: true });
+    expect(prompt).toContain('## 行动判定');
+    expect(prompt).toContain('roll_check');
+    expect(prompt).toContain('掷骰');
   });
 });
 

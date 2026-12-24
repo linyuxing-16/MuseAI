@@ -230,6 +230,24 @@ pub fn agent_tool_definitions() -> Vec<AgentToolDefinition> {
                 "required": ["characterName"]
             }),
         },
+        AgentToolDefinition {
+            name: "roll_check",
+            description: "行动成败判定。当用户的行动、或剧情走向存在不确定性，且成败会显著影响故事时，必须调用这个工具：传入行动描述和你评估的成功概率，系统会掷骰决定成败。骰子由系统掷出，你无法控制结果，必须严格按照返回的【成功】或【失败】方向继续叙事。请诚实评估概率：困难行动给低概率，有利条件给高概率。日常对话、无风险的琐碎动作不需要调用这个工具。",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "description": "要判定的行动描述，例如：试图撬开地窖的铜锁。"
+                    },
+                    "successProbability": {
+                        "type": "integer",
+                        "description": "你评估的成功概率，0 到 100 的整数。数值越大越容易成功，但仍由系统掷骰决定最终结果。"
+                    }
+                },
+                "required": ["action", "successProbability"]
+            }),
+        },
     ]
 }
 pub fn filtered_agent_tool_definitions(options: &AgentRunOptions) -> Vec<AgentToolDefinition> {
@@ -385,7 +403,7 @@ mod tests {
     #[test]
     fn agent_tool_definitions_count() {
         let defs = agent_tool_definitions();
-        assert_eq!(defs.len(), 10);
+        assert_eq!(defs.len(), 11);
         let names: Vec<_> = defs.iter().map(|d| d.name).collect();
         assert!(names.contains(&"read"));
         assert!(names.contains(&"write"));
@@ -397,13 +415,14 @@ mod tests {
         assert!(names.contains(&"subagent"));
         assert!(names.contains(&"todo"));
         assert!(names.contains(&"role_play"));
+        assert!(names.contains(&"roll_check"));
     }
 
     #[test]
     fn filtered_agent_tool_definitions_allows_all_by_default() {
         let opts = AgentRunOptions::parent();
         let filtered = filtered_agent_tool_definitions(&opts);
-        assert_eq!(filtered.len(), 10);
+        assert_eq!(filtered.len(), 11);
     }
 
     #[test]
@@ -413,7 +432,7 @@ mod tests {
             ..AgentRunOptions::parent()
         };
         let filtered = filtered_agent_tool_definitions(&opts);
-        assert_eq!(filtered.len(), 8);
+        assert_eq!(filtered.len(), 9);
         let names: Vec<_> = filtered.iter().map(|d| d.name).collect();
         assert!(!names.contains(&"bash"));
         assert!(!names.contains(&"subagent"));

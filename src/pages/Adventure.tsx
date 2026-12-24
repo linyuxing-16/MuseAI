@@ -37,6 +37,7 @@ import {
   compileStorySystemPrompt,
   getRolePlayCharacterName,
   getStoryAllowedTools,
+  parseRollCheckResult,
 } from './storyAgent';
 import { parseArchiveAnalysisResponse } from '../utils/archiveAnalysis';
 import { getCharacterCardIdsForWorldBook, groupCharacterCardsByWorldBook } from '../utils/characterCardGroups';
@@ -150,6 +151,7 @@ const useAdventureView = () => {
     initialPlot, setInitialPlot,
     contextCompaction, setContextCompaction,
     dynamicRoleLoadingEnabled, setDynamicRoleLoadingEnabled,
+    diceEnabled, setDiceEnabled,
     selectedStylePresetIds, setSelectedStylePresetIds,
     initialStylePresetIds, initialSystemPromptSnapshot, setInitialStylePresetSnapshot,
     createNewSession
@@ -343,7 +345,7 @@ const useAdventureView = () => {
           const next = updateMessageTool(prev, activeRun.messageId!, {
             id: toolId,
             name: payload.toolName || '未知工具',
-            result: payload.toolName === 'role_play' ? '' : payload.message || '正在执行工具',
+            result: payload.toolName === 'role_play' || payload.toolName === 'roll_check' ? '' : payload.message || '正在执行工具',
             status: payload.toolStatus || 'running',
             arguments: payload.toolArguments || '{}',
           }, 'start');
@@ -481,7 +483,7 @@ const useAdventureView = () => {
       return ids;
     }, []));
   };
-  const storyAllowedTools = getStoryAllowedTools(dynamicRoleLoadingEnabled);
+  const storyAllowedTools = getStoryAllowedTools({ dynamicRoleLoadingEnabled, diceEnabled });
   const rolePlayContext = dynamicRoleLoadingEnabled ? {
     chatSystemPrompt: settings.partnerChatPrompt || '',
     worldBookContent: selectedWorldBook?.content || '',
@@ -504,6 +506,7 @@ const useAdventureView = () => {
     characterCards: selectedCards.map((card) => ({ name: card.name, content: card.content })),
     userInfo: partnerChatUserInfo,
     dynamicRoleLoadingEnabled,
+    diceEnabled,
   });
   const storyAgentConfigId = dynamicRoleLoadingEnabled ? 'storyDynamicAgent' : 'storyAgent';
   const storyAgentConfig = settings.agentConfigs?.[storyAgentConfigId] || {
@@ -882,6 +885,7 @@ const useAdventureView = () => {
           isArchived: isSessionArchivedRef.current,
           selectedWorldBookId,
           dynamicRoleLoadingEnabled,
+          diceEnabled,
           characterCardIds: selectedCharacterCardIdsRef.current,
           selectedStylePresetIds: selectedStylePresetIdsRef.current,
           initialStylePresetIds: initialStylePresetIdsRef.current,
@@ -978,6 +982,7 @@ const useAdventureView = () => {
       setSelectedWorldBookId(session.selectedWorldBookId ?? null);
       setSelectedCharacterCardIds(session.characterCardIds ?? []);
       setDynamicRoleLoadingEnabled(session.dynamicRoleLoadingEnabled ?? false);
+      setDiceEnabled(session.diceEnabled ?? false);
       setSelectedStylePresetIds(session.selectedStylePresetIds ?? []);
       setInitialStylePresetSnapshot(session.initialStylePresetIds ?? [], session.initialSystemPromptSnapshot ?? '');
       // reset any book-travel state if needed
@@ -1815,6 +1820,21 @@ const useAdventureView = () => {
               />
             </div>
 
+            <div className="adventure-dynamic-role-card">
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: 600, color: '#33312e' }}>
+                  掷骰判定
+                </div>
+                <div style={{ fontSize: '12px', color: '#8c8882', marginTop: 4 }}>
+                  开启后，Agent 报出成功概率，由系统掷骰决定行动成败
+                </div>
+              </div>
+              <Switch
+                checked={diceEnabled}
+                onChange={setDiceEnabled}
+              />
+            </div>
+
             {/* Start Button */}
             <Button
               type="primary"
@@ -2030,6 +2050,10 @@ function renderStoryTool(
     return <RolePlayToolBubble key={`role-play-${tool.id || blockId}`} tool={tool} />;
   }
 
+  if (tool.name === 'roll_check') {
+    return <RollCheckToolBubble key={`roll-check-${tool.id || blockId}`} tool={tool} />;
+  }
+
   return (
     <FoldBlock
       icon={<InfoCircleOutlined />}
@@ -2067,6 +2091,58 @@ function RolePlayToolBubble({ tool }: { tool: AgentToolEntry }) {
           {tool.result || '角色暂未回应。'}
         </ReactMarkdown>
       </div>
+    </div>
+  );
+}
+
+function RollCheckToolBubble({ tool }: { tool: AgentToolEntry }) {
+  const parsed = parseRollCheckResult(tool.result);
+  const isRunning = tool.status === 'running';
+  const isSuccess = parsed.outcome === '成功';
+  const accent = isSuccess ? '#3f8f5f' : '#c05621';
+  const accentBg = isSuccess ? '#f2faf5' : '#fdf6f0';
+  const accentBorder = isSuccess ? '#cbe8d5' : '#f1dfd4';
+  const hasOutcome = parsed.outcome !== null;
+
+  return (
+    <div style={{
+      width: '100%',
+      border: `1px solid ${hasOutcome ? accentBorder : '#eae6df'}`,
+      borderRadius: '8px',
+      background: hasOutcome ? accentBg : '#faf9f7',
+      padding: '10px 14px',
+      margin: '8px 0'
+    }}>
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        fontSize: '13px',
+        fontWeight: 700,
+        color: hasOutcome ? accent : '#8c8880',
+        marginBottom: hasOutcome || parsed.action ? '6px' : 0
+      }}>
+        <span>行动判定</span>
+        {isRunning && !hasOutcome && <span style={{ fontWeight: 400, color: '#8c8880' }}>正在掷骰…</span>}
+        {hasOutcome && <span>【{parsed.outcome}】</span>}
+      </div>
+      {parsed.action && (
+        <div style={{ fontSize: '13px', color: '#33312e', marginBottom: hasOutcome ? '4px' : 0 }}>
+          {parsed.action}
+        </div>
+      )}
+      {hasOutcome && (
+        <div style={{ fontSize: '12px', color: '#8c8880' }}>
+          成功概率 {parsed.probability ?? '—'}%　·　骰值 {parsed.roll ?? '—'}
+        </div>
+      )}
+      {!hasOutcome && !isRunning && (
+        <div className="agent-markdown" style={{ fontSize: '12px', color: '#8c8880' }}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {tool.result || '暂无判定结果。'}
+          </ReactMarkdown>
+        </div>
+      )}
     </div>
   );
 }
