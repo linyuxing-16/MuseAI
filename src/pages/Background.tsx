@@ -393,11 +393,6 @@ const useBackgroundView = () => {
     }));
     const combinedText = fileSections.join('');
 
-    if (combinedText.length > 100_000) {
-      message.warning('选中文件总字数超过10万字，内容过长可能导致提取失败。建议先在大纲页使用"AI反向分析大纲"功能，再基于精简后的大纲提取设定。');
-      return null;
-    }
-
     return combinedText;
   };
 

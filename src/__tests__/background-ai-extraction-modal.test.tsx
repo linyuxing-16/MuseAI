@@ -46,7 +46,7 @@ function resetStores() {
   });
 }
 
-function mockWorkspaceInvoke() {
+function mockWorkspaceInvoke(readFileContent = '林逸和陆雪莹在魔法学院调查以太风暴。') {
   invokeMock.mockImplementation(async (command: string, args?: any) => {
     if (command === 'get_workspace_dir') return `/Users/test/Documents/MuseAI/${args.dirType}`;
     if (command === 'list_dir') {
@@ -55,7 +55,7 @@ function mockWorkspaceInvoke() {
       }
       return [];
     }
-    if (command === 'read_file') return '林逸和陆雪莹在魔法学院调查以太风暴。';
+    if (command === 'read_file') return readFileContent;
     if (command === 'generate_background_stage_one') {
       return {
         worldBooks: [
@@ -167,6 +167,24 @@ describe('Background AI extraction modal', () => {
         }),
       }),
     );
+  });
+
+  it('passes selected text over 100000 characters to model-context handling', async () => {
+    const text = '字'.repeat(100_001);
+    mockWorkspaceInvoke(text);
+    await openModal();
+    await checkArticleFile();
+
+    fireEvent.click(screen.getByRole('button', { name: '开始智能提取' }));
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith(
+        'generate_background_stage_one',
+        expect.objectContaining({
+          request: expect.objectContaining({ text: expect.stringContaining(text) }),
+        }),
+      );
+    });
   });
 
   it('uses configured background character concurrency', async () => {

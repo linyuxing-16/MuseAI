@@ -1079,13 +1079,6 @@ pub async fn convert_character_card_to_silly_tavern(
     Ok(canonical)
 }
 
-fn validate_background_text(text: &str) -> Result<(), String> {
-    if text.chars().count() > 100_000 {
-        return Err("选中文件总字数超过10万字，内容过长可能导致提取失败。建议先在大纲页使用“AI反向分析大纲”功能，再基于精简后的大纲提取设定。".to_string());
-    }
-    Ok(())
-}
-
 fn background_world_book_schema() -> &'static str {
     r#"{
   "worldBooks": [
@@ -1512,7 +1505,6 @@ fn build_openai_background_body(
 pub async fn generate_background_stage_one(
     request: GenerateBackgroundStageOneRequest,
 ) -> Result<BackgroundStageOneResponse, String> {
-    validate_background_text(&request.text)?;
     let cancel_token = register_cancellation_token(request.task_id.clone());
 
     let client = reqwest::Client::builder()
@@ -1560,7 +1552,6 @@ pub async fn generate_background_stage_one(
 pub async fn generate_background_character_card(
     request: GenerateBackgroundCharacterCardRequest,
 ) -> Result<GeneratedBackgroundItem, String> {
-    validate_background_text(&request.text)?;
     let character_name = request.character_name.trim();
     if character_name.is_empty() {
         return Err("角色名不能为空".to_string());
@@ -1613,7 +1604,6 @@ pub async fn generate_background_character_card(
 pub async fn generate_background_items(
     request: GenerateBackgroundItemsRequest,
 ) -> Result<String, String> {
-    validate_background_text(&request.text)?;
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(180))
         .connect_timeout(std::time::Duration::from_secs(30))
@@ -1780,7 +1770,6 @@ pub fn start_generate_background_items_stream(
     request: GenerateBackgroundItemsRequest,
     _state: tauri::State<'_, ActiveStreams>,
 ) -> Result<BackgroundExtractionStarted, String> {
-    validate_background_text(&request.text)?;
     if request.api_key.trim().is_empty() {
         return Err("API Key 不能为空".to_string());
     }
@@ -4063,6 +4052,15 @@ plain text
             );
         assert_eq!(character_system_prompt, "自定义角色卡系统提示词");
         assert_eq!(character_max_tokens, 2345);
+    }
+
+    #[test]
+    fn background_prompts_accept_text_over_100000_chars_without_a_context_limit() {
+        let text = format!("{}尾部标记", "字".repeat(100_001));
+        let (_, user_prompt, _) =
+            build_background_stage_one_prompts(&text, false, None, None, None);
+
+        assert!(user_prompt.contains(text.as_str()));
     }
 
     #[test]
